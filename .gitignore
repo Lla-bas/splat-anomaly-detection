@@ -1,0 +1,8 @@
+splatpose/MAD-Sim
+splatpose/MAD-Sim_3dgs/
+splatpose/PAD_utils/*.zip
+*.ply
+*.ckpt
+*.pth
+__pycache__/
+wandb/
