@@ -1,4 +1,5 @@
 import os
+import shutil, torchvision
 
 from gaussian_splatting.utils.loss_utils import l1_loss, ssim
 from gaussian_splatting.gaussian_renderer import render
@@ -58,6 +59,15 @@ def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, da
     all_labels = list()
     gt_masks = list()
     times = list()
+
+    # resumable: one reference PNG + one small .pt per test image, stored next to the model (on Drive)
+    cache_dir = os.path.join(model_dir_location, f"pose_cache_k{k}")
+    os.makedirs(cache_dir, exist_ok=True)
+    # use the last saved iteration (not always 30000), copied once to local disk
+    pc_dir = os.path.join(model_dir, "point_cloud")
+    last_iter = max(int(d.split("_")[-1]) for d in os.listdir(pc_dir))
+    ply_path = f"/tmp/{cur_class}_point_cloud.ply"
+    shutil.copy(os.path.join(pc_dir, f"iteration_{last_iter}", "point_cloud.ply"), ply_path)
     
     print("STARTING POSE ESTIMATION")
     
@@ -70,6 +80,15 @@ def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, da
         all_labels.append(set_entry[1])
         
         gt_masks.append(set_entry[2].cpu().numpy())
+
+        ref_png = os.path.join(cache_dir, filename)
+        meta_pt = ref_png.replace(".png", ".pt")
+        if os.path.exists(meta_pt):
+            normal_images.append(set_entry[0].cpu())
+            reference_images.append(torchvision.io.read_image(ref_png).float() / 255)
+            times.append(torch.load(meta_pt, weights_only=False)["time"])
+            continue
+
         obs_img = torch.movedim(torch.nn.functional.interpolate(set_entry[0][None,...], (400, 400)).squeeze(), 0, 2)
         c2w_init = pose_retrieval_loftr(train_imgs * 255, obs_img.numpy() * 255, train_poses)
 
@@ -90,10 +109,7 @@ def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, da
         optimizer = torch.optim.Adam(cam_transf.parameters(), lr=0.001, betas=(0.9, 0.999))
         
         gaussians = DiffGaussianModel(dataset.sh_degree, c2w_init, cam_transf)
-        gaussians.load_ply(os.path.join(model_dir,
-                                        "point_cloud",
-                                        "iteration_" + str(30000),
-                                        "point_cloud.ply"))
+        gaussians.load_ply(ply_path)
         init_image = None
 
         for iters in range(k):
@@ -141,6 +157,8 @@ def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, da
         end.record()
         torch.cuda.synchronize()
         times.append(start.elapsed_time(end))
+        torchvision.utils.save_image(reference_images[-1], ref_png)
+        torch.save({"time": times[-1], "c2w_init": c2w_init.cpu(), "cam_transf": cam_transf.state_dict()}, meta_pt)
         
     print("all labels:", all_labels, len(all_labels))
     for i in range(5):
