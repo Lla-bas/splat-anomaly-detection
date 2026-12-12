@@ -171,6 +171,7 @@ max_anomaly_score = scores.max()
 min_anomaly_score = scores.min()
 scores = (scores - min_anomaly_score) / (max_anomaly_score - min_anomaly_score)
 gt_mask = np.concatenate([np.asarray(tf_mask(a))[None,...] for a in gt_masks], axis=0)
+gt_mask = (gt_mask > 0).astype(np.uint8)   # masks are 0/255 PNGs -> binary 0/1 labels
 precision, recall, thresholds = precision_recall_curve(gt_mask.flatten(), scores.flatten())
 a = 2 * precision * recall
 b = precision + recall
