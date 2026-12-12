@@ -25,9 +25,11 @@ def main_pose_estimation(cur_class, model_dir_location, k=150, verbose=False, da
     trainset = DefectDataset(data_dir, cur_class, "train", True, True)
 
     train_imgs = torch.cat([a[0][None,...] for a in trainset], dim=0)
-    train_poses = np.concatenate([np.array(a["transform_matrix"])[None,...] for a in trainset.camera_transforms["frames"]])
+    # pair each training image with ITS pose by file name (images are sorted as strings, frames are not)
+    name = lambda p: os.path.splitext(os.path.basename(p))[0]
+    pose_by_name = {name(f["file_path"]): f["transform_matrix"] for f in trainset.camera_transforms["frames"]}
+    train_poses = np.stack([np.array(pose_by_name[name(p)]) for p in trainset.images])    
     train_imgs = torch.movedim(torch.nn.functional.interpolate(train_imgs, (400,400)), 1, 3).numpy()
-    
     testset = DefectDataset(data_dir, cur_class, "test", True, True)
     camera_angle_x = trainset.camera_angle
 
